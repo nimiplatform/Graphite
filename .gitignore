@@ -1,16 +1,14 @@
-branding/
-target/
-third-party-licenses.txt*
-result/
-.flatpak-builder/
-*.spv
-*.exrc
-perf.data*
-profile.json
-profile.json.gz
-flamegraph.svg
-.idea/
-.direnv
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-web/
+.vite/
+**/.vite/
+*.nimiapp
+.nimi/local/
+coverage/
+
+# Environment & local files
+.env*
 .DS_Store
-.nvim.lua
-/.devcontainer/devcontainer-lock.json
+Thumbs.db

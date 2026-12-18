@@ -1,0 +1,78 @@
+schema_version: 2
+manifest_role: submitted-input
+profile: standalone
+app_id: io.github.nimiplatform.graphite
+public_slug: graphite
+carriers:
+  - managed-web
+  - web
+routing_mode: spa
+surface_tone: auto
+access_mode: guest-preview
+locales:
+  en:
+    display_name: Graphite
+    summary: Local-first procedural vector graphics and node-graph studio with live nondestructive shape pipelines, radial and grid repeaters, symmetry, SVG/PNG/JSON export, an on-demand AI Vector Architect, and cross-app artboard integration.
+  zh:
+    display_name: Graphite 程序化矢量与节点工作室
+    summary: 本地优先的程序化矢量绘图与节点图工作室，内置实时非破坏性几何节点管线、环形/网格阵列与镜像对称、SVG/PNG/JSON 导出、按需 AI 矢量架构师及跨应用画板集成。
+app_access:
+  - runtime.consume
+  - integration.provide
+ai_slots:
+  - slot_id: vector_architect
+    capability_contract: text.generate
+    label: AI Vector & Node-Graph Architect
+    description: Synthesizes procedural vector compositions, logo emblems, color palettes, and layered modifier graphs from visual design briefs on demand.
+    required: true
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4492
+  web:
+    command: pnpm run dev:web
+    local_port: 4492
+safety_profile:
+  intended_audience: general
+  content_descriptors: []
+  ai:
+    direct_interaction: true
+    interaction_notice: present
+    risk_features: []
+    subject_notice: not-applicable
+    outputs:
+      - modality: text
+        exposure: exportable
+        publication_control: not-applicable
+        in_product_notice: present
+        export_visible_marking: absent
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: false
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories: []
+  high_impact_decision_uses: []
+metadata:
+  icon: assets/icon.png
+  author: Graphite contributors; Nimi adaptation contributors
+  homepage_url: https://github.com/nimiplatform/Graphite
+  support_url: https://github.com/nimiplatform/Graphite/issues
