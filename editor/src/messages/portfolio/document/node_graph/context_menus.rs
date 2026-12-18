@@ -270,18 +270,18 @@ fn node_catalog_entry(
 	}
 	search_tags.sort();
 	search_tags.dedup();
-	// The Merge node is what makes a layer, so a search for "Layer" finds it
-	if name == "Merge" {
-		search_tags.push("Layer".to_string());
-	}
 
 	let node_type = DefinitionIdentifier::from_serialized(identifier);
-	let icon = resolve_document_node_type(&node_type).and_then(|definition| definition.icon).unwrap_or("NodeCustomNode");
+	let definition = resolve_document_node_type(&node_type);
+	let icon = definition.and_then(|definition| definition.icon).unwrap_or("NodeCustomNode");
+	let keywords = definition.map(|definition| definition.keywords).unwrap_or_default();
+
 	MenuListEntry::new(identifier)
 		.label(name)
 		.icon(icon)
 		.tooltip_label(name)
 		.tooltip_description(description.cloned().unwrap_or_default())
 		.search_tags(search_tags)
+		.search_keywords(keywords.iter().map(|keyword| keyword.to_string()).collect::<Vec<_>>())
 		.on_commit(move |_| on_pick(&node_type))
 }
