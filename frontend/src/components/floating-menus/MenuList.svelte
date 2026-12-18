@@ -81,6 +81,8 @@
 	export let slidesToFit = false;
 	// How far inside the window's edges the menu and its submenus stay
 	export let windowEdgeMargin = 0;
+	// The tallest the menu and its submenus grow before they scroll, where the window leaves more room
+	export let maxHeight: number | undefined = undefined;
 	// The widget whose menu this is, which the backend finds the entries of to search, so a menu without one can't be searched
 	export let layoutTarget: LayoutTarget | undefined = undefined;
 	export let widgetId: bigint | undefined = undefined;
@@ -811,6 +813,7 @@
 	scrollableY={scrollableY && virtualScrollingEntryHeight === 0}
 	{strayCloses}
 	{slidesToFit}
+	{maxHeight}
 	bind:this={self}
 >
 	{#if search.length > 0 || initialSearch !== undefined}
@@ -915,6 +918,7 @@
 							{layoutTarget}
 							{widgetId}
 							{windowEdgeMargin}
+							{maxHeight}
 							{minWidth}
 							{drawIcon}
 							{monospace}

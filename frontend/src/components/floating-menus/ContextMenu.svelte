@@ -161,6 +161,7 @@
 				popover={anchor !== undefined}
 				slidesToFit={anchor === undefined}
 				windowEdgeMargin={32}
+				maxHeight={typeof menu.menuSearch === "string" ? 400 : undefined}
 				strayCloses={false}
 			/>
 		{/key}
