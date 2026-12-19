@@ -7,23 +7,22 @@ carriers:
   - managed-web
   - web
 routing_mode: spa
-surface_tone: auto
+surface_tone: dark
 access_mode: guest-preview
 locales:
   en:
     display_name: Graphite
-    summary: Local-first procedural vector graphics and node-graph studio with live nondestructive shape pipelines, radial and grid repeaters, symmetry, SVG/PNG/JSON export, an on-demand AI Vector Architect, and cross-app artboard integration.
+    summary: Open-source Rust/WebAssembly vector graphics editor and procedural node-graph design engine with nondestructive editing, SVG/PNG/.graphite export, and an on-demand AI Vector Assistant.
   zh:
-    display_name: Graphite 程序化矢量与节点工作室
-    summary: 本地优先的程序化矢量绘图与节点图工作室，内置实时非破坏性几何节点管线、环形/网格阵列与镜像对称、SVG/PNG/JSON 导出、按需 AI 矢量架构师及跨应用画板集成。
+    display_name: Graphite 矢量与节点绘图引擎
+    summary: 开源 Rust/WebAssembly 矢量图形编辑器与程序化节点设计引擎，支持非破坏性图层与节点图编辑、SVG/PNG/.graphite 导出以及按需 AI 矢量助手。
 app_access:
   - runtime.consume
-  - integration.provide
 ai_slots:
-  - slot_id: vector_architect
+  - slot_id: design_assistant
     capability_contract: text.generate
-    label: AI Vector & Node-Graph Architect
-    description: Synthesizes procedural vector compositions, logo emblems, color palettes, and layered modifier graphs from visual design briefs on demand.
+    label: AI Vector Assistant
+    description: Generates clean SVG vector illustrations, geometric motifs, emblems, and layouts on demand to insert directly into the active Graphite document.
     required: true
 remote_access:
   mode: direct
@@ -73,6 +72,6 @@ safety_profile:
   high_impact_decision_uses: []
 metadata:
   icon: assets/icon.png
-  author: Graphite contributors; Nimi adaptation contributors
+  author: Graphite Authors; Nimi adaptation contributors
   homepage_url: https://github.com/nimiplatform/Graphite
   support_url: https://github.com/nimiplatform/Graphite/issues
