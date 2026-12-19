@@ -83,8 +83,13 @@
 	}
 
 	function handleInsertIntoCanvas() {
-		if (!generatedSvg || !editor) return;
+		if (!generatedSvg) return;
 		errorNote = null;
+		statusNote = null;
+		if (!editor || typeof editor.ingestPicked !== "function") {
+			errorNote = "Graphite editor is not ready to insert SVG layers yet.";
+			return;
+		}
 		try {
 			const filename = insertSvgIntoGraphite(editor, generatedSvg, prompt);
 			statusNote = `Inserted ${filename} as editable vector layers in Graphite.`;
@@ -96,6 +101,7 @@
 				document.activeElement.blur();
 			}
 		} catch (error) {
+			statusNote = null;
 			errorNote = error instanceof Error ? error.message : String(error);
 		}
 	}
