@@ -88,6 +88,13 @@
 		try {
 			const filename = insertSvgIntoGraphite(editor, generatedSvg, prompt);
 			statusNote = `Inserted ${filename} as editable vector layers in Graphite.`;
+			if (
+				typeof document !== "undefined" &&
+				document.activeElement instanceof HTMLElement &&
+				document.activeElement.closest("[data-nimi-overlay]")
+			) {
+				document.activeElement.blur();
+			}
 		} catch (error) {
 			errorNote = error instanceof Error ? error.message : String(error);
 		}
@@ -104,7 +111,7 @@
 	});
 </script>
 
-<aside class="nimi-ai-drawer" data-nimi-overlay data-floating-menu-content aria-label="AI Vector Assistant">
+<aside class="nimi-ai-drawer" data-nimi-overlay aria-label="AI Vector Assistant">
 	<header class="nimi-ai-drawer-header">
 		<div class="nimi-ai-drawer-title">
 			<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
