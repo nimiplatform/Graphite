@@ -16,14 +16,16 @@ class MockShellTarget extends EventTarget {
 		identity?:
 			| { status: "signed-out" | "checking" | "unavailable" }
 			| { status: "signed-in"; viewKey: string; user: { displayName: string; accountId?: string } | null };
-		webView: { viewKey: string; scope: unknown } | null;
+		revoked: boolean;
+		view: { viewKey: string; scope: unknown } | null;
 	} = {
 		identity: {
 			status: "signed-in",
 			viewKey: "identity-1",
 			user: { displayName: "Alice", accountId: "acct-a" },
 		},
-		webView: { viewKey: "web-1-1", scope: null },
+		revoked: false,
+		view: { viewKey: "web-1-1", scope: null },
 	};
 	private slots = new Map<string, NimiShellSlotState>();
 
@@ -71,7 +73,7 @@ describe("Nimi passive lifecycle observer", () => {
 		abortAllActiveNimiOperations();
 	});
 
-	it("prefers stable Hosted Web snapshot.webView.viewKey over per-connection scope.viewKey across late attach, transient disconnect, and reconnect", async () => {
+	it("prefers stable Hosted Web snapshot.view.viewKey over per-connection scope.viewKey across late attach, transient disconnect, and reconnect", async () => {
 		const shell = new MockShellTarget();
 		shell.scope = { viewKey: "connection-1" };
 		shell.snapshot = {
@@ -80,7 +82,8 @@ describe("Nimi passive lifecycle observer", () => {
 				viewKey: "identity-1",
 				user: { displayName: "Alice", accountId: "acct-a" },
 			},
-			webView: { viewKey: "web-1-1", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-1-1", scope: shell.scope },
 		};
 		const onTransientDisconnect = vi.fn();
 		const onSessionCleared = vi.fn();
@@ -101,7 +104,8 @@ describe("Nimi passive lifecycle observer", () => {
 		shell.scope = null;
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: { viewKey: "web-1-1", scope: null },
+			revoked: false,
+			view: { viewKey: "web-1-1", scope: null },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:disconnected", {
@@ -129,11 +133,12 @@ describe("Nimi passive lifecycle observer", () => {
 		expect(onTransientDisconnect).toHaveBeenCalledTimes(1);
 		expect(onSessionCleared).not.toHaveBeenCalled();
 
-		// Same-account reconnect issues a new per-connection scope.viewKey ('connection-2') while keeping webView 'web-1-1'
+		// Same-account reconnect issues a new per-connection scope.viewKey ('connection-2') while keeping view 'web-1-1'
 		shell.scope = { viewKey: "connection-2" };
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: { viewKey: "web-1-1", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-1-1", scope: shell.scope },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -153,11 +158,12 @@ describe("Nimi passive lifecycle observer", () => {
 
 		expect(onSessionCleared).not.toHaveBeenCalled();
 
-		// Fallback without detail.viewKey must also prefer snapshot.webView.viewKey ('web-1-1') over scope.viewKey ('connection-3')
+		// Fallback without detail.viewKey must also prefer snapshot.view.viewKey ('web-1-1') over scope.viewKey ('connection-3')
 		shell.scope = { viewKey: "connection-3" };
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: { viewKey: "web-1-1", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-1-1", scope: shell.scope },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -171,6 +177,41 @@ describe("Nimi passive lifecycle observer", () => {
 		expect(onSessionCleared).not.toHaveBeenCalled();
 
 		unregister();
+		stop();
+	});
+
+	it("observes revocation on ready after attaching to an unupgraded shell", async () => {
+		const target = new EventTarget();
+		const clear = vi.fn();
+		const stop = startPassiveNimiLifecycleObserver({
+			resolveShell: async () => target as NimiShellElement,
+			onSessionCleared: clear,
+		});
+		await Promise.resolve();
+		expect(clear).not.toHaveBeenCalled();
+		const snapshot = { revoked: true, view: null, identity: { status: "signed-in" } };
+		Object.assign(target, { snapshot });
+		target.dispatchEvent(new CustomEvent("nimi:ready", { detail: { snapshot } }));
+		expect(clear).toHaveBeenCalledTimes(1);
+		stop();
+	});
+
+	it("clears revoked access on initial attach and on a later snapshot, preserving an unadmitted identity", async () => {
+		const shell = new MockShellTarget();
+		shell.scope = null;
+		shell.snapshot = { ...shell.snapshot, view: null, revoked: true };
+		const clear = vi.fn();
+		const stop = startPassiveNimiLifecycleObserver({
+			resolveShell: async () => shell as unknown as NimiShellElement,
+			onSessionCleared: clear,
+		});
+		await Promise.resolve();
+		expect(clear).toHaveBeenCalledTimes(1);
+		for (const [revoked, count] of [[true, 1], [false, 1], [true, 2]] as const) {
+			shell.snapshot = { ...shell.snapshot, revoked };
+			shell.dispatchEvent(new CustomEvent("nimi:state-change", { detail: { snapshot: shell.snapshot } }));
+			expect(clear).toHaveBeenCalledTimes(count);
+		}
 		stop();
 	});
 
@@ -202,7 +243,7 @@ describe("Nimi passive lifecycle observer", () => {
 		expect(onSessionCleared).not.toHaveBeenCalled();
 
 		shell.scope = null;
-		shell.snapshot = { identity: { status: "signed-out" }, webView: null };
+		shell.snapshot = { identity: { status: "signed-out" }, view: null, revoked: false };
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
 				detail: {
@@ -228,7 +269,8 @@ describe("Nimi passive lifecycle observer", () => {
 				viewKey: "identity-2",
 				user: { displayName: "Alice", accountId: "acct-a" },
 			},
-			webView: { viewKey: "web-2-1", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-2-1", scope: shell.scope },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -242,7 +284,7 @@ describe("Nimi passive lifecycle observer", () => {
 		);
 
 		shell.scope = null;
-		shell.snapshot = { identity: { status: "signed-out" }, webView: null };
+		shell.snapshot = { identity: { status: "signed-out" }, view: null, revoked: true };
 		shell.dispatchEvent(new CustomEvent("nimi:revoked", { detail: { reasonCode: "RUNTIME_CLIENT_SOURCE_PAUSED" } }));
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -283,7 +325,8 @@ describe("Nimi passive lifecycle observer", () => {
 		shell.scope = null;
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: null,
+			revoked: false,
+			view: null,
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -314,7 +357,8 @@ describe("Nimi passive lifecycle observer", () => {
 		shell.scope = { viewKey: "connection-2" };
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: { viewKey: "web-1-2", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-1-2", scope: shell.scope },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -337,7 +381,8 @@ describe("Nimi passive lifecycle observer", () => {
 		shell.scope = null;
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: null,
+			revoked: false,
+			view: null,
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -357,7 +402,7 @@ describe("Nimi passive lifecycle observer", () => {
 		expect(onTransientDisconnect).toHaveBeenCalledTimes(2);
 		expect(onSessionCleared).not.toHaveBeenCalled();
 
-		shell.snapshot = { identity: { status: "signed-out" }, webView: null };
+		shell.snapshot = { identity: { status: "signed-out" }, view: null, revoked: false };
 		shell.dispatchEvent(
 			new CustomEvent("nimi:state-change", {
 				detail: { snapshot: shell.snapshot },
@@ -392,7 +437,8 @@ describe("Nimi passive lifecycle observer", () => {
 				viewKey: "identity-2",
 				user: { displayName: "Bob", accountId: "acct-b" },
 			},
-			webView: { viewKey: "web-2-1", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-2-1", scope: shell.scope },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -418,7 +464,8 @@ describe("Nimi passive lifecycle observer", () => {
 		shell.scope = null;
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: { viewKey: "web-2-1", scope: null },
+			revoked: false,
+			view: { viewKey: "web-2-1", scope: null },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -440,7 +487,8 @@ describe("Nimi passive lifecycle observer", () => {
 				viewKey: "identity-3",
 				user: { displayName: "Carol", accountId: "acct-c" },
 			},
-			webView: { viewKey: "web-3-1", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-3-1", scope: shell.scope },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -463,7 +511,8 @@ describe("Nimi passive lifecycle observer", () => {
 		shell.scope = null;
 		shell.snapshot = {
 			identity: shell.snapshot.identity,
-			webView: null,
+			revoked: false,
+			view: null,
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {
@@ -490,7 +539,8 @@ describe("Nimi passive lifecycle observer", () => {
 				viewKey: "identity-4",
 				user: { displayName: "Dave", accountId: "acct-d" },
 			},
-			webView: { viewKey: "web-4-1", scope: shell.scope },
+			revoked: false,
+			view: { viewKey: "web-4-1", scope: shell.scope },
 		};
 		shell.dispatchEvent(
 			new CustomEvent("nimi:scope-change", {

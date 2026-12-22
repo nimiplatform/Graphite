@@ -108,7 +108,7 @@ function readSnapshotIdentity(snapshot: NimiAppSessionSnapshot | null | undefine
  * Passively attaches lifecycle listeners to the empty sibling `<nimi-shell>`.
  * Never calls `requireNimiRuntime()` on startup and retains the entire Graphite
  * document and editor state across transient disconnects (`retained: true`).
- * Prefers stable Hosted Web `snapshot.webView.viewKey` over per-connection `scope.viewKey`
+ * Prefers stable Hosted Web `snapshot.view.viewKey` over per-connection `scope.viewKey`
  * and deduplicates paired shell events (`nimi:revoked` / `nimi:disconnected` / `nimi:scope-change` / `nimi:state-change`).
  */
 export function startPassiveNimiLifecycleObserver(
@@ -179,14 +179,10 @@ export function startPassiveNimiLifecycleObserver(
 	const handleScopeChange = (event: Event) => {
 		const detail = (event as NimiShellEvents["nimi:scope-change"]).detail;
 		const nextScope = detail ? (detail.scope ?? null) : (attachedShell?.scope ?? null);
-		// Prefer stable Hosted Web viewKey (`detail.viewKey` / `snapshot.webView.viewKey`) over per-connection `scope.viewKey`.
 		const nextViewKey =
 			detail?.viewKey !== undefined
-				? (detail.viewKey ??
-					(nextScope
-						? (attachedShell?.snapshot?.webView?.viewKey ?? nextScope.viewKey ?? null)
-						: null))
-				: (attachedShell?.snapshot?.webView?.viewKey ?? nextScope?.viewKey ?? null);
+				? detail.viewKey
+				: (attachedShell?.snapshot?.view?.viewKey ?? null);
 		const reason = detail?.reason;
 		const retained = detail?.retained;
 		const switchedAccount =
@@ -214,7 +210,7 @@ export function startPassiveNimiLifecycleObserver(
 			return;
 		}
 		if (reason === "manual-disconnect") {
-			// Hosted Web generates a fresh webView key on manual reconnect; clear lastViewKey so same-account reconnect is not treated as cross-account switch.
+			// Hosted Web generates a fresh view key on manual reconnect; clear lastViewKey so same-account reconnect is not treated as cross-account switch.
 			lastViewKey = null;
 			emitTransientDisconnectOnce();
 			return;
@@ -252,6 +248,10 @@ export function startPassiveNimiLifecycleObserver(
 		const snapshot =
 			(event as NimiShellEvents["nimi:state-change"]).detail?.snapshot ?? attachedShell?.snapshot;
 		if (!snapshot) return;
+		if (snapshot.revoked) {
+			handleRevoked();
+			return;
+		}
 
 		const id = readSnapshotIdentity(snapshot);
 		if (id.status === "signed-out") {
@@ -266,19 +266,19 @@ export function startPassiveNimiLifecycleObserver(
 		}
 
 		if (id.status === "signed-in") {
-			if (hasSwitchedIdentity(snapshot)) {
-				const snapshotRuntimeScope =
-					snapshot.runtime?.status === "connected" ? snapshot.runtime.scope : null;
+			const viewKey = snapshot.view?.viewKey ?? null;
+			if (hasSwitchedIdentity(snapshot) || (lastViewKey !== null && viewKey !== null && lastViewKey !== viewKey)) {
 				abortAllActiveNimiOperations();
 				lastIdentityViewKey = id.viewKey;
 				lastAccountId = id.accountId;
-				lastViewKey = snapshot.webView?.viewKey ?? snapshotRuntimeScope?.viewKey ?? null;
+				lastViewKey = viewKey;
 				disconnectNotified = false;
 				sessionClearedForTransition = false;
 				sessionActive = true;
 				options.onSessionCleared?.();
 				return;
 			}
+			if (viewKey !== null) lastViewKey = viewKey;
 			lastIdentityViewKey = id.viewKey;
 			lastAccountId = id.accountId;
 			sessionActive = true;
@@ -286,15 +286,23 @@ export function startPassiveNimiLifecycleObserver(
 		}
 	};
 
+	const handleReady = () => {
+		const snapshot = attachedShell?.snapshot;
+		if (!snapshot) return;
+		if (snapshot.revoked) {
+			handleRevoked();
+			return;
+		}
+		lastViewKey = snapshot.view?.viewKey ?? null;
+		syncIdentityFromSnapshot(snapshot);
+		if (lastViewKey !== null) sessionActive = true;
+	};
+
 	const attach = (shell: NimiShellElement) => {
 		if (disposed || attachedShell === shell) return;
 		attachedShell = shell;
-		// Prefer stable Hosted Web `snapshot.webView.viewKey` over per-connection `scope.viewKey`.
-		lastViewKey = shell.snapshot?.webView?.viewKey ?? shell.scope?.viewKey ?? null;
-		syncIdentityFromSnapshot(shell.snapshot);
-		if (shell.scope || lastViewKey !== null) {
-			sessionActive = true;
-		}
+		handleReady();
+		shell.addEventListener("nimi:ready", handleReady);
 		shell.addEventListener("nimi:scope-change", handleScopeChange);
 		shell.addEventListener("nimi:disconnected", handleDisconnected);
 		shell.addEventListener("nimi:revoked", handleRevoked);
@@ -318,6 +326,7 @@ export function startPassiveNimiLifecycleObserver(
 	return () => {
 		disposed = true;
 		if (attachedShell) {
+			attachedShell.removeEventListener("nimi:ready", handleReady);
 			attachedShell.removeEventListener("nimi:scope-change", handleScopeChange);
 			attachedShell.removeEventListener("nimi:disconnected", handleDisconnected);
 			attachedShell.removeEventListener("nimi:revoked", handleRevoked);
