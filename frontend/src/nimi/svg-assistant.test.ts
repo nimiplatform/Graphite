@@ -101,10 +101,11 @@ describe("streamSvgGeneration", () => {
 			requireRuntimeFn: mockRequire,
 		});
 
-		expect(outcome).toEqual({ status: "connection-required" });
+		expect(outcome).toEqual({ status: "connection-required", prompted: true });
 		expect(mockRequire).toHaveBeenCalledWith(
 			expect.objectContaining({
 				feature: "AI Vector Assistant",
+				action: "ai",
 				slotId: SLOT_DESIGN_ASSISTANT,
 			}),
 		);
@@ -158,5 +159,147 @@ describe("streamSvgGeneration", () => {
 		if (outcome.status === "completed") {
 			expect(outcome.svg).toContain('<polygon points="300,80 520,480 80,480" fill="#65bbe5" />');
 		}
+	});
+
+	it("returns structured failed outcome when guardFn or streamTurn rejects", async () => {
+		const failingGuard: RequireRuntimeFn = vi.fn(async () => {
+			throw new Error("Shell bridge unreachable");
+		});
+		const guardOutcome = await streamSvgGeneration({
+			prompt: "Minimalist compass",
+			requireRuntimeFn: failingGuard,
+		});
+		expect(guardOutcome).toEqual({
+			status: "failed",
+			message: "Shell bridge unreachable",
+		});
+
+		const scopeController = new AbortController();
+		const failingStreamTurn = vi.fn(async () => {
+			throw new Error("Upstream model handshake timed out");
+		});
+		const mockRequire: RequireRuntimeFn = vi.fn(async () => ({
+			ok: true as const,
+			scope: {
+				signal: scopeController.signal,
+				client: {
+					ai: {
+						text: { streamTurn: failingStreamTurn },
+					},
+				},
+			} as unknown as never,
+		}));
+
+		const streamOutcome = await streamSvgGeneration({
+			prompt: "Minimalist compass",
+			requireRuntimeFn: mockRequire,
+		});
+		expect(streamOutcome).toEqual({
+			status: "failed",
+			message: "Upstream model handshake timed out",
+		});
+	});
+
+	it("cancels stream immediately when aborted during streamTurn handshake", async () => {
+		const userController = new AbortController();
+		const scopeController = new AbortController();
+		const cancel = vi.fn();
+		let resolveHandshake!: (stream: {
+			cancel: typeof cancel;
+			[Symbol.asyncIterator]: () => AsyncGenerator<NimiLocalAppTextTurnEvent>;
+		}) => void;
+
+		const streamTurn = vi.fn(
+			() =>
+				new Promise<{
+					cancel: typeof cancel;
+					[Symbol.asyncIterator]: () => AsyncGenerator<NimiLocalAppTextTurnEvent>;
+				}>((resolve) => {
+					resolveHandshake = resolve;
+				}),
+		);
+
+		const mockRequire: RequireRuntimeFn = vi.fn(async () => ({
+			ok: true as const,
+			scope: {
+				signal: scopeController.signal,
+				client: {
+					ai: {
+						text: { streamTurn },
+					},
+				},
+			} as unknown as never,
+		}));
+
+		const generationPromise = streamSvgGeneration({
+			prompt: "Geometric starburst",
+			signal: userController.signal,
+			requireRuntimeFn: mockRequire,
+		});
+
+		// Wait for streamTurn handshake to be invoked, then abort before it resolves
+		await vi.waitFor(() => expect(streamTurn).toHaveBeenCalledTimes(1));
+		userController.abort();
+
+		resolveHandshake({
+			cancel,
+			async *[Symbol.asyncIterator]() {
+				yield { type: "delta", text: "<svg></svg>" } as NimiLocalAppTextTurnEvent;
+			},
+		});
+
+		const outcome = await generationPromise;
+		expect(outcome).toEqual({ status: "cancelled" });
+		expect(cancel).toHaveBeenCalledTimes(1);
+	});
+
+	it("cancels stream immediately when scope.signal aborts during streamTurn handshake", async () => {
+		const scopeController = new AbortController();
+		const cancel = vi.fn();
+		let resolveHandshake!: (stream: {
+			cancel: typeof cancel;
+			[Symbol.asyncIterator]: () => AsyncGenerator<NimiLocalAppTextTurnEvent>;
+		}) => void;
+
+		const streamTurn = vi.fn(
+			() =>
+				new Promise<{
+					cancel: typeof cancel;
+					[Symbol.asyncIterator]: () => AsyncGenerator<NimiLocalAppTextTurnEvent>;
+				}>((resolve) => {
+					resolveHandshake = resolve;
+				}),
+		);
+
+		const mockRequire: RequireRuntimeFn = vi.fn(async () => ({
+			ok: true as const,
+			scope: {
+				signal: scopeController.signal,
+				client: {
+					ai: {
+						text: { streamTurn },
+					},
+				},
+			} as unknown as never,
+		}));
+
+		const generationPromise = streamSvgGeneration({
+			prompt: "Geometric badge",
+			requireRuntimeFn: mockRequire,
+		});
+
+		await vi.waitFor(() => expect(streamTurn).toHaveBeenCalledTimes(1));
+		scopeController.abort();
+
+		resolveHandshake({
+			cancel,
+			async *[Symbol.asyncIterator]() {
+				yield { type: "delta", text: "<svg></svg>" } as NimiLocalAppTextTurnEvent;
+			},
+		});
+
+		const outcome = await generationPromise;
+		expect(outcome).toEqual({ status: "cancelled" });
+		expect(cancel).toHaveBeenCalledTimes(1);
 	});
 });

@@ -10,7 +10,8 @@ const repoRootDir = path.resolve(projectRootDir, "..");
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-	const isWebCarrier = mode === "web" || mode === "web-release" || process.env.NIMI_APP_CARRIER === "web";
+	const isWebRelease = mode === "web-release";
+	const isWebCarrier = mode === "web" || isWebRelease || process.env.NIMI_APP_CARRIER === "web";
 	const outDir = path.resolve(repoRootDir, isWebCarrier ? "dist-web" : "dist/renderer");
 
 	return {
@@ -18,6 +19,7 @@ export default defineConfig(({ mode }) => {
 		plugins: [
 			nimiAppVitePlugin({
 				root: repoRootDir,
+				...(isWebRelease ? { release: true } : {}),
 				...(isWebCarrier ? { env: { NIMI_APP_CARRIER: "web" } } : {}),
 			}),
 			svelteGlobalStyles(),
@@ -38,6 +40,7 @@ export default defineConfig(({ mode }) => {
 		build: {
 			outDir,
 			emptyOutDir: true,
+			...(isWebRelease ? { sourcemap: false } : {}),
 		},
 		server: {
 			port: 4492,

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext, onDestroy } from "svelte";
-	import { aiAssistantOpen } from "/src/nimi/store";
+	import { aiAssistantOpen, nimiSessionResetEpoch } from "/src/nimi/store";
 	import {
 		EXAMPLE_VECTOR_PROMPTS,
 		insertSvgIntoGraphite,
@@ -19,6 +19,25 @@
 	let statusNote = $state<string | null>(null);
 	let errorNote = $state<string | null>(null);
 	let abortController: AbortController | null = null;
+	let lastSessionResetEpoch: number | null = null;
+
+	const unsubscribeSessionReset = nimiSessionResetEpoch.subscribe((epoch) => {
+		if (lastSessionResetEpoch === null) {
+			lastSessionResetEpoch = epoch;
+			return;
+		}
+		if (epoch !== lastSessionResetEpoch) {
+			lastSessionResetEpoch = epoch;
+			abortController?.abort();
+			abortController = null;
+			streaming = false;
+			streamedChars = 0;
+			setSvgResult(null);
+			showSource = false;
+			statusNote = null;
+			errorNote = null;
+		}
+	});
 
 	function revokePreview() {
 		if (previewUrl) {
@@ -42,7 +61,6 @@
 
 	function stopGeneration() {
 		abortController?.abort();
-		abortController = null;
 	}
 
 	async function handleGenerate() {
@@ -52,6 +70,7 @@
 		streamedChars = 0;
 
 		const controller = new AbortController();
+		const startSessionEpoch = lastSessionResetEpoch;
 		abortController = controller;
 		streaming = true;
 
@@ -60,23 +79,35 @@
 				prompt,
 				signal: controller.signal,
 				onDelta: (_delta, accumulated) => {
-					streamedChars = accumulated.length;
+					if (abortController === controller && lastSessionResetEpoch === startSessionEpoch) {
+						streamedChars = accumulated.length;
+					}
 				},
 			});
+
+			if (lastSessionResetEpoch !== startSessionEpoch) {
+				return;
+			}
 
 			if (outcome.status === "completed") {
 				setSvgResult(outcome.svg);
 				statusNote = "SVG ready. Insert into the active Graphite canvas or refine your prompt.";
 			} else if (outcome.status === "connection-required") {
-				statusNote = "Connect Nimi Runtime and pick a model for design_assistant in Nimi Center to generate SVG.";
+				statusNote = outcome.prompted
+					? null
+					: "Connect Nimi Runtime and pick a model for design_assistant in Nimi Center to generate SVG.";
 			} else if (outcome.status === "cancelled") {
 				statusNote = "Generation stopped.";
 			} else {
 				errorNote = outcome.message;
 			}
+		} catch (error) {
+			if (lastSessionResetEpoch === startSessionEpoch && !controller.signal.aborted) {
+				errorNote = error instanceof Error ? error.message : String(error);
+			}
 		} finally {
-			streaming = false;
 			if (abortController === controller) {
+				streaming = false;
 				abortController = null;
 			}
 		}
@@ -112,6 +143,7 @@
 	}
 
 	onDestroy(() => {
+		unsubscribeSessionReset();
 		abortController?.abort();
 		revokePreview();
 	});

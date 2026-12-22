@@ -33,7 +33,7 @@ export type StreamSvgGenerationOutcome =
 			readonly svg: string;
 			readonly rawText: string;
 	  }
-	| { readonly status: "connection-required" }
+	| { readonly status: "connection-required"; readonly prompted: boolean }
 	| { readonly status: "cancelled" }
 	| { readonly status: "failed"; readonly message: string };
 
@@ -184,43 +184,72 @@ export async function streamSvgGeneration(options: {
 	}
 
 	const guardFn = options.requireRuntimeFn ?? guardNimiRuntime;
-	const runtime = await guardFn({
-		feature: "AI Vector Assistant",
-		slotId: SLOT_DESIGN_ASSISTANT,
-		...(options.signal ? { signal: options.signal } : {}),
-	});
-
-	if (isNimiConnectionRequiredResult(runtime) || !runtime.ok) {
-		return { status: "connection-required" };
-	}
-
-	const { scope } = runtime;
-	if (options.signal?.aborted || scope.signal.aborted) {
-		return { status: "cancelled" };
-	}
-
-	const messages = buildSvgAssistantMessages(prompt);
 	let fullText = "";
 	let aborted = false;
+	let streamCancelled = false;
+	let activeStream: { cancel(): void | Promise<void> } | null = null;
+	let scopeSignal: AbortSignal | null = null;
+	let unregister: (() => void) | null = null;
 
-	const stream = await scope.client.ai.text.streamTurn({
-		selection: { slotId: SLOT_DESIGN_ASSISTANT },
-		messages,
-		maxTokens: AI_ASSISTANT_MAX_TOKENS,
-	});
+	const isAborted = (): boolean =>
+		aborted || Boolean(options.signal?.aborted) || Boolean(scopeSignal?.aborted);
 
-	const cancelStream = () => {
-		aborted = true;
+	const cancelStreamOnce = (stream: { cancel(): void | Promise<void> } | null) => {
+		if (!stream || streamCancelled) return;
+		streamCancelled = true;
 		void Promise.resolve(stream.cancel()).catch(() => undefined);
 	};
 
-	const unregister = registerActiveNimiOperation(cancelStream);
-	options.signal?.addEventListener("abort", cancelStream, { once: true });
-	scope.signal.addEventListener("abort", cancelStream, { once: true });
+	const cancelActiveOperation = () => {
+		aborted = true;
+		cancelStreamOnce(activeStream);
+	};
 
 	try {
+		if (isAborted()) {
+			return { status: "cancelled" };
+		}
+
+		const runtime = await guardFn({
+			feature: "AI Vector Assistant",
+			action: "ai",
+			slotId: SLOT_DESIGN_ASSISTANT,
+			...(options.signal ? { signal: options.signal } : {}),
+		});
+
+		if (isNimiConnectionRequiredResult(runtime) || !runtime.ok) {
+			return {
+				status: "connection-required",
+				prompted: isNimiConnectionRequiredResult(runtime) ? runtime.prompted : false,
+			};
+		}
+
+		const { scope } = runtime;
+		scopeSignal = scope.signal;
+		if (isAborted()) {
+			return { status: "cancelled" };
+		}
+
+		unregister = registerActiveNimiOperation(cancelActiveOperation);
+		options.signal?.addEventListener("abort", cancelActiveOperation, { once: true });
+		scopeSignal.addEventListener("abort", cancelActiveOperation, { once: true });
+
+		const messages = buildSvgAssistantMessages(prompt);
+		const stream = await scope.client.ai.text.streamTurn({
+			selection: { slotId: SLOT_DESIGN_ASSISTANT },
+			messages,
+			maxTokens: AI_ASSISTANT_MAX_TOKENS,
+		});
+		activeStream = stream;
+
+		if (isAborted()) {
+			cancelStreamOnce(stream);
+			return { status: "cancelled" };
+		}
+
 		for await (const event of stream as AsyncIterable<NimiLocalAppTextTurnEvent>) {
-			if (aborted || options.signal?.aborted || scope.signal.aborted) {
+			if (isAborted()) {
+				cancelStreamOnce(stream);
 				return { status: "cancelled" };
 			}
 			if (event.type === "delta" && event.text) {
@@ -237,7 +266,9 @@ export async function streamSvgGeneration(options: {
 			}
 		}
 
-		if (aborted) return { status: "cancelled" };
+		if (isAborted()) {
+			return { status: "cancelled" };
+		}
 
 		const svg = extractAndSanitizeSvg(fullText);
 		if (!svg) {
@@ -249,7 +280,7 @@ export async function streamSvgGeneration(options: {
 
 		return { status: "completed", svg, rawText: fullText };
 	} catch (error) {
-		if (aborted || options.signal?.aborted || scope.signal.aborted) {
+		if (isAborted()) {
 			return { status: "cancelled" };
 		}
 		return {
@@ -257,8 +288,8 @@ export async function streamSvgGeneration(options: {
 			message: error instanceof Error ? error.message : String(error),
 		};
 	} finally {
-		unregister();
-		options.signal?.removeEventListener("abort", cancelStream);
-		scope.signal.removeEventListener("abort", cancelStream);
+		unregister?.();
+		options.signal?.removeEventListener("abort", cancelActiveOperation);
+		scopeSignal?.removeEventListener("abort", cancelActiveOperation);
 	}
 }

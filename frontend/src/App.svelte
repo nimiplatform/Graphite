@@ -7,6 +7,7 @@
 	import { operatingSystem } from "/src/utility-functions/platform";
 	import { initWasm } from "/src/utility-functions/wasm-loader";
 	import { startPassiveNimiLifecycleObserver } from "/src/nimi/runtime";
+	import { notifyNimiSessionCleared } from "/src/nimi/store";
 	import { EditorWrapper, receiveNativeMessage } from "/wrapper/pkg/graphite_wasm_wrapper";
 	import type { FrontendMessage } from "/wrapper/pkg/graphite_wasm_wrapper";
 
@@ -17,8 +18,10 @@
 	let stopNimiLifecycleObserver: (() => void) | undefined = undefined;
 
 	onMount(async () => {
-		// Passively observe Nimi shell disconnects while retaining all Graphite documents and state
-		stopNimiLifecycleObserver = startPassiveNimiLifecycleObserver();
+		// Passively observe Nimi shell lifecycle while always retaining local Graphite documents and canvas state
+		stopNimiLifecycleObserver = startPassiveNimiLifecycleObserver({
+			onSessionCleared: notifyNimiSessionCleared,
+		});
 
 		try {
 			// Initialize the editor wrapper

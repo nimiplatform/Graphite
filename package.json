@@ -14,6 +14,8 @@
     "dev:web": "node scripts/dev-renderer.mjs",
     "build": "node scripts/build-frontend.mjs --base=./",
     "build:web": "node scripts/build-frontend.mjs --mode web --base=/",
+    "build:web:release": "node scripts/build-web-release.mjs",
+    "typecheck": "pnpm --dir frontend exec svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run",
     "test:app": "vitest run",
     "sync": "nimi-app sync",
@@ -21,11 +23,11 @@
     "pack": "nimi-app pack"
   },
   "dependencies": {
-    "@nimiplatform/app-shell": "^0.26.0",
-    "@nimiplatform/sdk": "^0.26.0"
+    "@nimiplatform/app-shell": "^0.27.0",
+    "@nimiplatform/sdk": "^0.27.0"
   },
   "devDependencies": {
-    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/app-tools": "^0.18.0",
     "@nimiplatform/nimi-coding": "^0.7.1",
     "vitest": "^3.1.1"
   },
