@@ -34,6 +34,6 @@ If Nimi is not connected or `design_assistant` is not configured yet, clicking *
 
 ## Help & Upstream Project
 
-- Nimi adaptation & issue tracker: https://github.com/nimiplatform/Graphite/issues
+- [Nimi fork](https://github.com/nimiplatform/Graphite) · [Report an issue](https://github.com/nimiplatform/nimi/issues)
 - Upstream Graphite project (MIT / Apache-2.0 dual license): https://github.com/GraphiteEditor/Graphite
 - Upstream documentation & website: https://graphite.art/
